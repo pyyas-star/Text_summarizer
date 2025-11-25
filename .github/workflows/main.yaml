@@ -29,6 +29,8 @@ jobs:
     name: Continuous Delivery
     needs: integration
     runs-on: ubuntu-latest
+    # Only run if AWS secrets are configured
+    if: ${{ secrets.AWS_ACCESS_KEY_ID != '' && secrets.AWS_SECRET_ACCESS_KEY != '' && secrets.AWS_REGION != '' && secrets.ECR_REPOSITORY_NAME != '' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3
@@ -37,6 +39,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y jq unzip
+          
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v1
         with:
@@ -60,12 +63,29 @@ jobs:
           # be deployed to ECS.
           docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
-          echo "::set-output name=image::$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          echo "image=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> $GITHUB_OUTPUT
+          
+  build-docker-image:
+    name: Build Docker Image (Local)
+    needs: integration
+    runs-on: ubuntu-latest
+    # Only run if AWS secrets are NOT configured
+    if: ${{ secrets.AWS_ACCESS_KEY_ID == '' || secrets.AWS_SECRET_ACCESS_KEY == '' || secrets.AWS_REGION == '' || secrets.ECR_REPOSITORY_NAME == '' }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      - name: Build Docker Image
+        run: |
+          docker build -t text-summarizer:latest .
+          echo "Docker image built successfully"
           
           
   Continuous-Deployment:
-    needs: build-and-push-ecr-image
+    needs: integration
     runs-on: self-hosted
+    # Only run if AWS secrets are configured and build job exists
+    if: ${{ secrets.AWS_ACCESS_KEY_ID != '' && secrets.AWS_SECRET_ACCESS_KEY != '' && secrets.AWS_REGION != '' && secrets.ECR_REPOSITORY_NAME != '' && secrets.AWS_ECR_LOGIN_URI != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v3
